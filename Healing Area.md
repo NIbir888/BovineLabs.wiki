@@ -319,3 +319,160 @@ Safe recovery:
 - Clear console.
 - Refresh/recompile if needed.
 - Enter play mode again and recheck console.
+
+---
+
+## Additional Runtime Knowledge From Later Inspections
+
+These notes were added after repeated Unity CLI inspections and recovery passes. They do not replace the earlier notes above; they record extra practical facts learned from the current project state.
+
+### Latest Inspected Working Asset Chain
+
+The currently inspected working healing chain is:
+
+```text
+Healing Area/Healer Trigger
+→ Assets/Timelines/Healing Area/Healer TriggerTimeline.playable
+→ Stateful Trigger Track
+→ PhysicsTriggerInstantiateClip named Healer_Tra
+→ Assets/Settings/ObjectDefinitions/Healer_Tra.asset
+→ Assets/Prefabs/Healer_Tra/Healer.prefab
+→ ReactionAuthoring: CurrentHealth > 0
+→ ActionIntrinsicAuthoring: CurrentHealth +20 on Target
+```
+
+Latest inspected object definition values:
+
+```text
+Healer_Tra.asset
+ID: 2
+Prefab: Assets/Prefabs/Healer_Tra/Healer.prefab
+```
+
+If an older note mentions `Assets/Prefabs/Healer_Tra/Sphere.prefab`, verify the actual `Healer_Tra.asset` prefab reference in Unity first. In the latest inspected project state, the working prefab path was `Assets/Prefabs/Healer_Tra/Healer.prefab`.
+
+### Latest Inspected Timeline Duration
+
+`Assets/Timelines/Healing Area/Healer TriggerTimeline.playable`:
+
+```text
+Timeline duration: 0.5s
+Track: Stateful Trigger Track
+Clip: Healer_Tra
+Clip start: 0s
+Clip duration: 0.5s
+Clip end: 0.5s
+Clip asset type: PhysicsTriggerInstantiateClip
+```
+
+Optional heal timeline:
+
+```text
+Assets/Timelines/Healing Area/Essence_Heal.playable
+Track: Timeline Essence Intrinsic Track
+Clip: CurrentHealth
+Clip start: 0s
+Clip duration: 1s
+Clip end: 1s
+```
+
+### Runtime Systems Involved
+
+The trigger/spawn/heal flow is split across multiple ECS systems:
+
+```text
+Stateful trigger physics event
+→ Timeline ClipActive on PhysicsTriggerInstantiateData
+→ PhysicsTriggerInstantiateSystem
+→ ObjectDefinitionRegistry lookup by ObjectId
+→ Instantiate healer prefab entity
+→ Targets.Target set to resolved Essence Link target
+→ Reaction condition evaluates CurrentHealth > 0
+→ ActionIntrinsicSystem applies CurrentHealth +20
+```
+
+Important implementation details learned from package code:
+
+- `PhysicsTriggerInstantiateSystem` requires `ObjectDefinitionRegistry`; if the object definition registry is missing or stale, trigger clips can exist but no prefab will spawn.
+- The clip's `targetLinkOverride` is resolved against the collided/entered entity links. For healing, this must resolve to `Essence Link` so the spawned healer action targets the target's Essence entity, not the trigger object.
+- `ActionIntrinsicSystem` only applies on newly active actions: entities with `Active` enabled and `ActivePrevious` disabled.
+- Multiple intrinsic changes to the same entity/intrinsic in one frame are batched and summed before applying.
+
+### Runtime Verification Counts
+
+A healthy play-mode load after recovery has shown these useful minimum checks:
+
+```text
+Default World entity count: about 162
+StatefulTriggerEvent: 4
+PhysicsTriggerInstantiateData: 2
+Targets: 10
+EntityLinkSource: 7
+```
+
+For healing specifically, `PhysicsTriggerInstantiateData` count should include the healer trigger clip, and `StatefulTriggerEvent` should include the `Healer Trigger` event buffer. If these are zero in play mode, the subscene did not load/convert correctly even if the scene objects look correct in edit mode.
+
+### Subscene / Live Conversion Recovery Pattern
+
+A common failure after additive inspections or play-mode context confusion is that the parent scene appears correct but runtime entity counts stay very low, for example only around `19` entities. In that state, the Healing Area will not work because the authored subscene content has not loaded into the runtime world.
+
+Safe recovery sequence:
+
+```text
+1. Stop play mode.
+2. Reopen Assets/Scenes/Scene.unity with OpenSceneMode.Single.
+3. Clear console.
+4. Force reimport Assets/Scenes/Subscene_ECS.unity.
+5. Force reimport Assets/Scenes/Scene.unity.
+6. Enter play mode.
+7. Wait for subscene load.
+8. Verify runtime entity count and trigger component counts.
+9. Stop play mode and reopen parent scene Single again if additive scene handles remain loaded.
+```
+
+Do not claim the healing mechanic is fixed if runtime still shows only scene-management entities and no `StatefulTriggerEvent` / `PhysicsTriggerInstantiateData`.
+
+### Additional Failure Modes Learned
+
+#### Correct authoring but runtime entity count too low
+
+Symptoms:
+
+- `Healing Area` and `Healer Trigger` look correct in edit-mode scene inspection.
+- Timeline, binding, collision response, object definition, and prefab all look correct.
+- Play mode has no useful healing behavior.
+- Runtime entity count is about `19` instead of around `162`.
+- `StatefulTriggerEvent = 0` and `PhysicsTriggerInstantiateData = 0`.
+
+Fix:
+
+- Treat it as a subscene import/load/conversion issue, not a healing asset issue.
+- Stop play mode, reopen parent scene `Single`, force reimport parent and subscene, then test again.
+
+#### Additive subscene leak after inspection
+
+Symptoms:
+
+- Editor has parent scene loaded plus one or more `Subscene_ECS` handles.
+- Some `Subscene_ECS` handles may be unloaded but still present.
+- Console may show duplicate key/live conversion errors.
+- Runtime loading becomes stale or incomplete.
+
+Fix:
+
+- Reopen `Assets/Scenes/Scene.unity` with `OpenSceneMode.Single` before testing.
+- After any additive inspection, close the additive subscene or reopen parent `Single`.
+
+### No-Edit Diagnostic Priority
+
+Before changing healing assets, inspect in this order:
+
+1. Active scene and loaded scene list: only parent scene should remain after inspection cleanup.
+2. Subscene object hierarchy and component presence.
+3. `PhysicsShapeAuthoring` collision response display name.
+4. `PlayableDirector.playableAsset` and track binding.
+5. Timeline clip count, object definition, target link, and duration.
+6. `Healer_Tra.asset` actual prefab reference.
+7. Healer prefab `ObjectDefinitionAuthoring`, `ReactionAuthoring`, and `ActionIntrinsicAuthoring`.
+8. Runtime play-mode entity/component counts.
+9. Console errors/warnings.
