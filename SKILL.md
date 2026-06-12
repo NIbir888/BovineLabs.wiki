@@ -234,6 +234,9 @@ All fields must be `readonly`. Cannot assign via object initializer. Remove `rea
 ### ISystem vs Managed System Discovery
 `world.Systems` does NOT include `ISystem` structs (unmanaged). Verify by effect (query entity count), not system list. System-entity components require `EntityQueryOptions.IncludeSystems`.
 
+### ComponentType stackalloc conditional slots
+`Span<ComponentType>` passed to `EntityManager.CreateArchetype()` must not contain default/null slots. If optional `#if` components are disabled, reduce the stackalloc length or build a list; otherwise Unity throws `ArgumentException: Component type may not be null`.
+
 ## BAKING ENTITY REFERENCE RULES
 - `IComponentData` with `Entity` fields: remapped automatically ✓
 - `DynamicBuffer<IBufferElementData>` with `Entity` fields: remapped automatically ✓

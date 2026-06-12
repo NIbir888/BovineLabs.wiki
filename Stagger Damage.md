@@ -7,7 +7,7 @@ When an object that has StaggerMeter enters the trigger zone, it gains +1 Stagge
 ## Runtime Flow 
 ```mermaid
 stateDiagram-v2
-    state "0 [Physics] Trap Trigger raises trigger events" as PHYSICS
+    state "0 [Physics]  Trigger raises trigger events" as PHYSICS
     state "1 [Timeline] Stateful Trigger Track listens for enter" as LISTEN
     state "2 [Timeline] PhysicsTriggerInstantiateClip spawns Payload object" as SPAWN
     state "3 [Reaction] Stagger_Tra checks CurrentHealth > 0" as CHECK
